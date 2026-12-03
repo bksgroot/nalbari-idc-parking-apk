@@ -29,6 +29,11 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 
+import com.journeyapps.barcodescanner.ScanContract;
+import com.journeyapps.barcodescanner.ScanOptions;
+
+import org.json.JSONObject;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
@@ -43,6 +48,17 @@ public class MainActivity extends AppCompatActivity {
     private ValueCallback<Uri[]> filePathCallback;
     private Uri cameraImageUri;
     private PermissionRequest pendingWebPermission;
+
+    private final ActivityResultLauncher<ScanOptions> nativeQrLauncher =
+            registerForActivityResult(new ScanContract(), result -> {
+                if (result.getContents() != null && webView != null) {
+                    String quoted = JSONObject.quote(result.getContents());
+                    webView.post(() -> webView.evaluateJavascript(
+                            "if(window.onNativeQrScanned){window.onNativeQrScanned(" + quoted + ");}",
+                            null
+                    ));
+                }
+            });
 
     private final ActivityResultLauncher<Intent> fileChooserLauncher =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -247,6 +263,20 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private class DownloadBridge {
+        @JavascriptInterface
+        public void openNativeQrScanner() {
+            runOnUiThread(() -> {
+                ScanOptions options = new ScanOptions();
+                options.setDesiredBarcodeFormats(ScanOptions.QR_CODE);
+                options.setPrompt("Align QR pass inside the box");
+                options.setCameraId(0);
+                options.setBeepEnabled(false);
+                options.setBarcodeImageEnabled(false);
+                options.setOrientationLocked(false);
+                nativeQrLauncher.launch(options);
+            });
+        }
+
         @JavascriptInterface
         public void saveBase64(String dataUrl, String fileName, String mimeType) {
             saveDataUrl(dataUrl, fileName, mimeType);
