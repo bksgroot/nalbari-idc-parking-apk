@@ -28,6 +28,9 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
+import androidx.webkit.JavaScriptReplyProxy;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 
 import com.journeyapps.barcodescanner.ScanContract;
 import com.journeyapps.barcodescanner.ScanOptions;
@@ -37,6 +40,8 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
+import java.util.Collections;
+import java.util.HashSet;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -48,15 +53,23 @@ public class MainActivity extends AppCompatActivity {
     private ValueCallback<Uri[]> filePathCallback;
     private Uri cameraImageUri;
     private PermissionRequest pendingWebPermission;
+    private JavaScriptReplyProxy pendingQrReplyProxy;
 
     private final ActivityResultLauncher<ScanOptions> nativeQrLauncher =
             registerForActivityResult(new ScanContract(), result -> {
-                if (result.getContents() != null && webView != null) {
-                    String quoted = JSONObject.quote(result.getContents());
-                    webView.post(() -> webView.evaluateJavascript(
-                            "if(window.onNativeQrScanned){window.onNativeQrScanned(" + quoted + ");}",
-                            null
-                    ));
+                if (result.getContents() != null) {
+                    if (pendingQrReplyProxy != null) {
+                        pendingQrReplyProxy.postMessage(result.getContents());
+                        pendingQrReplyProxy = null;
+                    } else if (webView != null) {
+                        String quoted = JSONObject.quote(result.getContents());
+                        webView.post(() -> webView.evaluateJavascript(
+                                "if(window.onNativeQrScanned){window.onNativeQrScanned(" + quoted + ");}",
+                                null
+                        ));
+                    }
+                } else {
+                    pendingQrReplyProxy = null;
                 }
             });
 
@@ -101,6 +114,38 @@ public class MainActivity extends AppCompatActivity {
         settings.setLoadWithOverviewMode(true);
 
         webView.addJavascriptInterface(new DownloadBridge(), "AndroidDownloader");
+
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(
+                    webView,
+                    "NalbariNative",
+                    new HashSet<>(Collections.singletonList("*")),
+                    (view, message, sourceOrigin, isMainFrame, replyProxy) -> {
+                        try {
+                            JSONObject obj = new JSONObject(message.getData());
+                            String action = obj.optString("action", "");
+                            if ("scanqr".equals(action)) {
+                                pendingQrReplyProxy = replyProxy;
+                                new DownloadBridge().openNativeQrScanner();
+                            } else if ("saveBase64".equals(action)) {
+                                saveDataUrl(
+                                        obj.optString("dataUrl", ""),
+                                        obj.optString("fileName", "Nalbari-Parking-File"),
+                                        obj.optString("mimeType", "")
+                                );
+                            } else if ("sharePassImage".equals(action)) {
+                                new DownloadBridge().sharePassImage(
+                                        obj.optString("dataUrl", ""),
+                                        obj.optString("fileName", "Parking-Pass.png"),
+                                        obj.optString("title", ""),
+                                        obj.optString("text", "")
+                                );
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+            );
+        }
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
