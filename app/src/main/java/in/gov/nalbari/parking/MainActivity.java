@@ -149,6 +149,31 @@ public class MainActivity extends AppCompatActivity {
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                String hideBannerJs =
+                        "(function(){"
+                        + "function hideGasBanner(){"
+                        + "  var nodes=document.querySelectorAll('div,section,header');"
+                        + "  for(var i=0;i<nodes.length;i++){"
+                        + "    var t=(nodes[i].innerText||'');"
+                        + "    if(t.indexOf('created by a Google Apps Script user')!==-1 && nodes[i].offsetHeight<160){"
+                        + "      var closeBtn=nodes[i].querySelector('button,[role=button],svg,span');"
+                        + "      if(closeBtn && (closeBtn.getAttribute('aria-label')||'').toLowerCase().indexOf('close')!==-1){closeBtn.click();}"
+                        + "      nodes[i].style.display='none';"
+                        + "    }"
+                        + "  }"
+                        + "  var ifr=document.getElementById('sandboxFrame')||document.querySelector('iframe');"
+                        + "  if(ifr){ifr.style.top='0px';ifr.style.height='100vh';}"
+                        + "}"
+                        + "hideGasBanner();"
+                        + "setTimeout(hideGasBanner,400);"
+                        + "setTimeout(hideGasBanner,1200);"
+                        + "})();";
+                view.evaluateJavascript(hideBannerJs, null);
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 String host = uri.getHost() != null ? uri.getHost().toLowerCase() : "";
@@ -312,12 +337,13 @@ public class MainActivity extends AppCompatActivity {
         public void openNativeQrScanner() {
             runOnUiThread(() -> {
                 ScanOptions options = new ScanOptions();
+                options.setCaptureActivity(PortraitCaptureActivity.class);
                 options.setDesiredBarcodeFormats(ScanOptions.QR_CODE);
-                options.setPrompt("Align QR pass inside the box");
+                options.setPrompt("");
                 options.setCameraId(0);
                 options.setBeepEnabled(false);
                 options.setBarcodeImageEnabled(false);
-                options.setOrientationLocked(false);
+                options.setOrientationLocked(true);
                 nativeQrLauncher.launch(options);
             });
         }
